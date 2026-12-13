@@ -89,3 +89,12 @@ describe('synth samples', () => {
     }
   });
 });
+
+describe('archive days via hash', () => {
+  const now = new Date(2026, 11, 13, 9);
+  it('reads #YYYY-MM-DD, ignores junk and today', () => {
+    expect(resolveDateKey('', now, '#2026-11-05')).toEqual({ key: '2026-11-05', overridden: true });
+    expect(resolveDateKey('', now, '#nope')).toEqual({ key: '2026-12-13', overridden: false });
+    expect(resolveDateKey('', now, '#2026-12-13').overridden).toBe(false);
+  });
+});

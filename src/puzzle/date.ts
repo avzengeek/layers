@@ -39,9 +39,11 @@ export function weekdayIndex(key: string): number {
   return (parseDateKey(key).getDay() + 6) % 7;
 }
 
-/** Today's key, or a valid ?date=YYYY-MM-DD override (for testing/sharing archive days). */
-export function resolveDateKey(search: string, now = new Date()): { key: string; overridden: boolean } {
-  const q = new URLSearchParams(search).get('date');
-  if (q && isDateKey(q)) return { key: q, overridden: true };
+export const CONFIG_EPOCH: string = CONFIG.puzzle.epoch;
+
+/** Today's key, or an archive day from ?date=YYYY-MM-DD or #YYYY-MM-DD (the hash works where query strings don't). */
+export function resolveDateKey(search: string, now = new Date(), hash = ''): { key: string; overridden: boolean } {
+  const q = new URLSearchParams(search).get('date') ?? hash.replace(/^#/, '');
+  if (q && isDateKey(q) && q !== toDateKey(now)) return { key: q, overridden: true };
   return { key: toDateKey(now), overridden: false };
 }

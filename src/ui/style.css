@@ -202,6 +202,10 @@ button:disabled { cursor: default; }
 .credits { color: #777; font-size: 12px; }
 .credits a { color: #19e6ff; }
 .next { color: var(--dim); text-align: center; }
+.more { display: flex; gap: 12px; justify-content: center; align-items: center; flex-wrap: wrap; margin-top: 8px; }
+.another { --fill: #19e6ff; }
+.today { --fill: #2a2a2a; color: var(--ink); }
+.linkish { --fill: #161616; --stroke: #333; color: #ccc; font-size: 15px; }
 
 /* ---------- animations ---------- */
 @keyframes pop { 0% { transform: scale(.7); } 60% { transform: scale(1.18) rotate(-4deg); } 100% { transform: scale(1); } }

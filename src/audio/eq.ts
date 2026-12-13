@@ -24,6 +24,11 @@ export class EqChain {
     this.input.connect(this.low).connect(this.mid).connect(this.high).connect(destination);
   }
 
+  disconnect() {
+    this.input.disconnect();
+    this.high.disconnect();
+  }
+
   set(eq: EqSetting, smooth = true) {
     const t = this.ctx.currentTime;
     for (const [node, v] of [[this.low, eq.low], [this.mid, eq.mid], [this.high, eq.high]] as const) {

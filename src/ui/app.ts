@@ -4,6 +4,8 @@ import { loadSamples, type LoadedSamples } from '../audio/samples';
 import { SAMPLE_LABELS } from '../audio/synth';
 import { isBarStart, isBeatStart } from '../puzzle/grids';
 import type { Puzzle } from '../puzzle/types';
+import { generatePuzzle } from '../puzzle/generator';
+import { addDays, CONFIG_EPOCH, toDateKey } from '../puzzle/date';
 import { initialState, isValidState, reduce, type Action, type GameState } from '../game/state';
 import { finalScore, type CellResult } from '../game/scoring';
 import { liveStreak, loadRun, loadStats, recordCompletion, saveRun, type Stats } from '../game/storage';
@@ -54,6 +56,11 @@ export class App {
     this.stats = loadStats();
     document.body.insertAdjacentHTML('afterbegin', SVG_DEFS);
     root.addEventListener('click', this.onClick);
+    window.addEventListener('hashchange', () => {
+      const h = location.hash.slice(1);
+      const target = /^\d{4}-\d{2}-\d{2}$/.test(h) ? h : toDateKey(new Date());
+      if (target !== this.puzzle.date) void this.switchTo(target);
+    });
     window.addEventListener('keydown', this.onKey);
     document.addEventListener('visibilitychange', () => {
       if (document.hidden && this.engine?.playing) {
@@ -88,8 +95,11 @@ export class App {
     this.showToast(`${tag} · ${ROLE_LABEL[this.puzzle.layers[layer].role]} ${Math.round(res.score * 100)} — ✓${res.hits} ✕${res.fp} ○${res.misses} · EQ ${pct(res.eq)}`, layer);
     this.cursor = { zone: 'steps', step: 0 };
     if (this.state.phase === 'done') {
-      this.stats = recordCompletion(this.puzzle.date, finalScore(this.state.results));
+      // archive days are practice: they don't touch the streak or history
+      if (!this.overridden) this.stats = recordCompletion(this.puzzle.date, finalScore(this.state.results));
+      const date = this.puzzle.date;
       window.setTimeout(() => {
+        if (this.puzzle.date !== date) return;
         this.screen = 'results';
         this.mode = 'target';
         this.engine?.setMode('target');
@@ -147,6 +157,50 @@ export class App {
     this.render();
   }
 
+  /** A random past day that hasn't been finished yet (falls back to any past day). */
+  private randomPastDay(): string {
+    const today = toDateKey(new Date());
+    const days: string[] = [];
+    for (let d = CONFIG_EPOCH; d < today; d = addDays(d, 1)) if (d !== this.puzzle.date) days.push(d);
+    const fresh = days.filter((d) => loadRun(d)?.phase !== 'done');
+    const pool = fresh.length ? fresh : days;
+    return pool[Math.floor(Math.random() * pool.length)];
+  }
+
+  /** Load another day's puzzle in place, keeping the audio context alive. */
+  private async switchTo(date: string) {
+    const today = toDateKey(new Date());
+    this.engine?.stop();
+    this.puzzle = generatePuzzle(date);
+    this.overridden = date !== today;
+    const wantHash = this.overridden ? `#${date}` : '';
+    if (location.hash !== wantHash) history.replaceState(null, '', location.pathname + location.search + wantHash);
+    const saved = loadRun(date);
+    this.state = isValidState(saved, this.puzzle) ? saved : initialState(this.puzzle);
+    this.mode = 'target';
+    this.cursor = { zone: 'steps', step: 0 };
+    this.toast = null;
+    this.copied = false;
+    if (!this.engine) {
+      this.screen = 'start';
+      this.render();
+      return;
+    }
+    this.screen = 'loading';
+    this.render();
+    this.samples = await loadSamples(this.engine.ctx, this.puzzle);
+    this.engine.load(this.puzzle, this.samples.buffers, {
+      layers: () => this.state.layers,
+      activeCount: () => this.activeCount,
+    });
+    this.engine.setMode('target');
+    this.screen = this.state.phase === 'done' ? 'results' : 'play';
+    this.thunkLayer = this.state.phase === 'done' ? null : this.state.round;
+    this.engine.start();
+    this.render();
+    window.scrollTo(0, 0);
+  }
+
   private async share() {
     const text = shareText(this.puzzle, this.state.results, location.origin + location.pathname);
     try {
@@ -192,6 +246,8 @@ export class App {
       case 'play': this.togglePlay(); break;
       case 'preview': this.engine?.preview(Number(el.dataset.layer)); break;
       case 'share': void this.share(); break;
+      case 'another': void this.switchTo(this.randomPastDay()); break;
+      case 'today': void this.switchTo(toDateKey(new Date())); break;
     }
   };
 
@@ -299,7 +355,7 @@ export class App {
   private renderStart(): string {
     const p = this.puzzle;
     const done = this.state.phase === 'done';
-    const streak = liveStreak(this.stats, p.date);
+    const streak = liveStreak(this.stats, toDateKey(new Date()));
     const loading = this.screen === 'loading';
     return `${this.header()}
     <main class="start">
@@ -316,6 +372,7 @@ export class App {
       <p class="hint">Turn your sound on 🔊 · Headphones help</p>
       ${streak ? `<p class="streak">🔥 ${streak}-day streak</p>` : ''}
       ${this.error ? `<p class="err">${esc(this.error)}</p>` : ''}
+      ${this.screen === 'start' ? `<button class="btn linkish" data-action="${this.overridden ? 'today' : 'another'}" data-key="start-alt">${shape('start-alt', { jitter: 6 })}<span>${this.overridden ? 'Back to today’s beat' : '🎲 Play a random past day'}</span></button>` : ''}
     </main>`;
   }
 
@@ -438,7 +495,7 @@ export class App {
     const p = this.puzzle;
     const res = this.state.results;
     const total = finalScore(res);
-    const streak = liveStreak(this.stats, p.date);
+    const streak = liveStreak(this.stats, toDateKey(new Date()));
     const played = Object.keys(this.stats.history).length;
     const verdict = total >= 950 ? 'PERFECT EARS' : total >= 800 ? 'BIG GROOVE ENERGY' : total >= 600 ? 'SOLID BEATMAKER' : total >= 400 ? 'NODDING ALONG' : 'CAVE DRUMMER';
     const text = shareText(p, res);
@@ -472,11 +529,15 @@ export class App {
       ${this.transport()}
       <pre class="share-text" aria-label="Share preview">${esc(text)}</pre>
       <button class="btn big share" data-action="share" data-key="share">${shape('share', { jitter: 5 })}<span>${this.copied ? 'COPIED! 📋' : 'SHARE RESULT'}</span></button>
+      <div class="more">
+        <button class="btn big another" data-action="another" data-key="another">${shape('another', { jitter: 5 })}<span>🎲 PLAY ANOTHER</span></button>
+        ${this.overridden ? `<button class="btn today" data-action="today" data-key="today">${shape('today', { jitter: 6 })}<span>BACK TO TODAY</span></button>` : ''}
+      </div>
       <h2>The full beat</h2>
       <p class="legend"><span class="lg hit">✓ hit</span><span class="lg fp">✕ extra</span><span class="lg miss">○ missed</span></p>
       <section class="reveal">${reveal}</section>
       ${credits}
-      <p class="next">New beat at midnight. Come back tomorrow.</p>
+      <p class="next">${this.overridden ? 'Archive day: practice only, it doesn’t count toward your streak.' : 'New beat at midnight. Come back tomorrow, or play a past day above.'}</p>
     </main>`;
   }
 }

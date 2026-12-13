@@ -66,6 +66,7 @@ export class AudioEngine {
     this.buffers = buffers;
     this.source = source;
     for (const mode of ['target', 'mix'] as Mode[]) {
+      this.chains[mode].forEach((c) => c.disconnect());
       this.chains[mode] = puzzle.layers.map((l) => new EqChain(this.ctx, this.buses[mode], l.gain));
     }
     puzzle.layers.forEach((l, i) => this.chains.target[i].set(l.eq, false));
